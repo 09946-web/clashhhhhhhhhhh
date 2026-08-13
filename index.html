@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>เกมยิงปืน 3 ระดับ</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #101522;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    overflow: hidden;
+}
+
+canvas {
+    display: block;
+    margin: 0 auto;
+    background: #182235;
+    cursor: crosshair;
+}
+
+.screen {
+    position: fixed;
+    inset: 0;
+    background: #101522;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 10;
+}
+
+h1 {
+    color: #4cff88;
+    font-size: 42px;
+}
+
+h2 {
+    font-size: 32px;
+}
+
+button {
+    width: 220px;
+    margin: 8px;
+    padding: 15px;
+    border: 0;
+    border-radius: 12px;
+    background: #2878ff;
+    color: white;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #4d91ff;
+}
+
+.easy {
+    background: #20a85a;
+}
+
+.medium {
+    background: #d99420;
+}
+
+.hard {
+    background: #d83245;
+}
+
+#gameScreen {
+    display: none;
+}
+
+#endScreen {
+    display: none;
+}
+
+#info {
+    position: fixed;
+    top: 10px;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    font-size: 20px;
+    font-weight: bold;
+}
+
+#message {
+    margin: 10px;
+    color: #ffd166;
+}
+</style>
+</head>
+
+<body>
+
+<!-- หน้าเลือกความยาก -->
+<div id="menu" class="screen">
+    <h1>🔫 เกมยิงปืน</h1>
+    <p>เลือกความยาก</p>
+
+    <button class="easy" onclick="startGame('easy')">
+        🟢 ง่าย
+    </button>
+
+    <button class="medium" onclick="startGame('medium')">
+        🟡 กลาง
+    </button>
+
+    <button class="hard" onclick="startGame('hard')">
+        🔴 ยาก
+    </button>
+
+    <p id="message">
+        ใช้ WASD หรือปุ่มลูกศรเพื่อเดิน<br>
+        คลิกเมาส์เพื่อยิง
+    </p>
+</div>
+
+<!-- เกม -->
+<div id="gameScreen">
+    <div id="info">
+        ❤️ HP: <span id="hp">100</span>
+        &nbsp;&nbsp; 🏆 คะแนน: <span id="score">0</span>
+        &nbsp;&nbsp; 👾 เหลือ: <span id="remaining">0</span>
+    </div>
+
+    <canvas id="game"></canvas>
+</div>
+
+<!-- หน้าจบเกม -->
+<div id="endScreen" class="screen">
+    <h1 id="endTitle">🎉 ชนะแล้ว!</h1>
+
+    <h2 id="endText">
+        คุณกำจัดศัตรูทั้งหมดได้!
+    </h2>
+
+    <p>
+        คะแนนสุดท้าย:
+        <b id="finalScore">0</b>
+    </p>
+
+    <button onclick="backMenu()">
+        🔄 กลับไปเลือกด่าน
+    </button>
+</div>
+
+<script>
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resize() {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+}
+
+resize();
+window.addEventListener("resize", resize);
+
+let player;
+let enemies = [];
+let bullets = [];
+
+let score = 0;
+let gameRunning = false;
+let difficulty = "easy";
+let enemiesLeft = 0;
+
+let keys = {};
+
+const mouse = {
+    x: 0,
+    y: 0,
+    down: false
+};
+
+document.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+});
+
+document.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+canvas.addEventListener("mousemove", e => {
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+});
+
+canvas.addEventListener("mousedown", () => {
+    mouse.down = true;
+});
+
+document.addEventListener("mouseup", () => {
+    mouse.down = false;
+});
+
+
+/* =========================
+   เริ่มเกม
+========================= */
+
+function startGame(level) {
+
+    difficulty = level;
+
+    document.getElementById("menu").style.display = "none";
+    document.getElementById("endScreen").style.display = "none";
+    document.getElementById("gameScreen").style.display = "block";
+
+    player = {
+        x: canvas.width / 2,
+        y: canvas.height / 2,
+        speed: 5,
+        hp: 100,
+        size: 20,
+        cooldown: 0
+    };
+
+    bullets = [];
+    enemies = [];
+    score = 0;
+
+    let amount;
+
+    if (level === "easy") {
+        amount = 5;
+    }
+
+    if (level === "medium") {
+        amount = 10;
+    }
+
+    if (level === "hard") {
+        amount = 18;
+    }
+
+    enemiesLeft = amount;
+
+    for (let i = 0; i < amount; i++) {
+        createEnemy();
+    }
+
+    gameRunning = true;
+
+    updateUI();
+    requestAnimationFrame(gameLoop);
+}
+
+
+/* =========================
+   สร้างศัตรู
+========================= */
+
+function createEnemy() {
+
+    let x;
+    let y;
+
+    // ไม่ให้เกิดตรงกลางตัวผู้เล่น
+    do {
+        x = Math.random() * canvas.width;
+        y = Math.random() * canvas.height;
+    } while (
+        Math.hypot(
+            x - player.x,
+            y - player.y
+        ) < 200
+    );
+
+    let speed = 1;
+
+    if (difficulty === "easy") {
+        speed = 0.7;
+    }
+
+    if (difficulty === "medium") {
+        speed = 1.1;
+    }
+
+    if (difficulty === "hard") {
+        speed = 1.7;
+    }
+
+    enemies.push({
+        x: x,
+        y: y,
+        size: 18,
+        speed: speed
+    });
+}
+
+
+/* =========================
+   ยิง
+========================= */
+
+function shoot() {
+
+    if (player.cooldown > 0) {
+        return;
+    }
+
+    let angle = Math.atan2(
+        mouse.y - player.y,
+        mouse.x - player.x
+    );
+
+    bullets.push({
+        x: player.x,
+        y: player.y,
+
+        vx: Math.cos(angle) * 10,
+        vy: Math.sin(angle) * 10,
+
+        size: 5
+    });
+
+    player.cooldown = 12;
+}
+
+
+/* =========================
+   อัปเดตเกม
+========================= */
+
+function update() {
+
+    if (!gameRunning) {
+        return;
+    }
+
+    /* เดิน */
+
+    let dx = 0;
+    let dy = 0;
+
+    if (keys["w"] || keys["arrowup"]) {
+        dy--;
+    }
+
+    if (keys["s"] || keys["arrowdown"]) {
+        dy++;
+    }
+
+    if (keys["a"] || keys["arrowleft"]) {
+        dx--;
+    }
+
+    if (keys["d"] || keys["arrowright"]) {
+        dx++;
+    }
+
+    if (dx !== 0 || dy !== 0) {
+
+        let length = Math.hypot(dx, dy);
+
+        dx /= length;
+        dy /= length;
+
+        player.x += dx * player.speed;
+        player.y += dy * player.speed;
+    }
+
+    // กันออกนอกจอ
+
+    player.x = Math.max(
+        20,
+        Math.min(canvas.width - 20, player.x)
+    );
+
+    player.y = Math.max(
+        20,
+        Math.min(canvas.height - 20, player.y)
+    );
+
+
+    /* ยิง */
+
+    if (mouse.down) {
+        shoot();
+    }
+
+    if (player.cooldown > 0) {
+        player.cooldown--;
+    }
+
+
+    /* กระสุน */
+
+    for (let i = bullets.length - 1; i >= 0; i--) {
+
+        let b = bullets[i];
+
+        b.x += b.vx;
+        b.y += b.vy;
+
+        if (
+            b.x < 0 ||
+            b.x > canvas.width ||
+            b.y < 0 ||
+            b.y > canvas.height
+        ) {
+            bullets.splice(i, 1);
+        }
+    }
+
+
+    /* ศัตรู */
+
+    for (let i = enemies.length - 1; i >= 0; i--) {
+
+        let e = enemies[i];
+
+        let angle = Math.atan2(
+            player.y - e.y,
+            player.x - e.x
+        );
+
+        e.x += Math.cos(angle) * e.speed;
+        e.y += Math.sin(angle) * e.speed;
+
+
+        // ศัตรูชนผู้เล่น
+
+        let distance = Math.hypot(
+            player.x - e.x,
+            player.y - e.y
+        );
+
+        if (distance < 35) {
+
+            player.hp -= 0.4;
+
+            if (player.hp <= 0) {
+                loseGame();
+                return;
+            }
+        }
+
+
+        /* กระสุนโดนศัตรู */
+
+        for (let j = bullets.length - 1; j >= 0; j--) {
+
+            let b = bullets[j];
+
+            let hit = Math.hypot(
+                b.x - e.x,
+                b.y - e.y
+            );
+
+            if (hit < e.size + b.size) {
+
+                bullets.splice(j, 1);
+                enemies.splice(i, 1);
+
+                score += 10;
+                enemiesLeft--;
+
+                break;
+            }
+        }
+    }
+
+
+    updateUI();
+
+
+    // ชนะ
+
+    if (enemiesLeft <= 0) {
+        winGame();
+    }
+}
+
+
+/* =========================
+   วาดเกม
+========================= */
+
+function draw() {
+
+    ctx.clearRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+
+    // พื้นหลัง
+
+    ctx.fillStyle = "#182235";
+    ctx.fillRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+
+
+    // ตารางพื้น
+
+    ctx.strokeStyle = "rgba(255,255,255,0.04)";
+
+    for (let x = 0; x < canvas.width; x += 50) {
+
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+    }
+
+    for (let y = 0; y < canvas.height; y += 50) {
+
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+    }
+
+
+    // กระสุน
+
+    for (let b of bullets) {
+
+        ctx.fillStyle = "#ffe066";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            b.x,
+            b.y,
+            b.size,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+
+    // ศัตรู
+
+    for (let e of enemies) {
+
+        ctx.fillStyle = "#ff4057";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            e.x,
+            e.y,
+            e.size,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+
+        ctx.fillStyle = "white";
+
+        ctx.beginPath();
+
+        ctx.arc(
+            e.x - 6,
+            e.y - 4,
+            3,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.arc(
+            e.x + 6,
+            e.y - 4,
+            3,
+            0,
+            Math.PI * 2
+        );
+
+        ctx.fill();
+    }
+
+
+    // ผู้เล่น
+
+    ctx.fillStyle = "#42ff88";
+
+    ctx.beginPath();
+
+    ctx.arc(
+        player.x,
+        player.y,
+        player.size,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.fill();
+
+
+    // ปืน
+
+    let angle = Math.atan2(
+        mouse.y - player.y,
+        mouse.x - player.x
+    );
+
+    ctx.save();
+
+    ctx.translate(
+        player.x,
+        player.y
+    );
+
+    ctx.rotate(angle);
+
+    ctx.fillStyle = "#eeeeee";
+
+    ctx.fillRect(
+        10,
+        -5,
+        28,
+        10
+    );
+
+    ctx.restore();
+}
+
+
+/* =========================
+   UI
+========================= */
+
+function updateUI() {
+
+    document.getElementById("hp").textContent =
+        Math.max(0, Math.floor(player.hp));
+
+    document.getElementById("score").textContent =
+        score;
+
+    document.getElementById("remaining").textContent =
+        enemiesLeft;
+}
+
+
+/* =========================
+   ชนะ
+========================= */
+
+function winGame() {
+
+    gameRunning = false;
+
+    document.getElementById("gameScreen").style.display = "none";
+
+    document.getElementById("endScreen").style.display = "flex";
+
+    document.getElementById("endTitle").textContent =
+        "🎉 ชนะแล้ว!";
+
+    document.getElementById("endText").textContent =
+        "คุณกำจัดศัตรูทั้งหมดได้สำเร็จ!";
+
+    document.getElementById("finalScore").textContent =
+        score;
+}
+
+
+/* =========================
+   แพ้
+========================= */
+
+function loseGame() {
+
+    gameRunning = false;
+
+    document.getElementById("gameScreen").style.display = "none";
+
+    document.getElementById("endScreen").style.display = "flex";
+
+    document.getElementById("endTitle").textContent =
+        "💀 GAME OVER";
+
+    document.getElementById("endText").textContent =
+        "คุณถูกศัตรูจัดการ! ลองใหม่อีกครั้ง";
+
+    document.getElementById("finalScore").textContent =
+        score;
+}
+
+
+/* =========================
+   กลับเมนู
+========================= */
+
+function backMenu() {
+
+    gameRunning = false;
+
+    document.getElementById("endScreen").style.display = "none";
+
+    document.getElementById("gameScreen").style.display = "none";
+
+    document.getElementById("menu").style.display = "flex";
+}
+
+
+/* =========================
+   Game Loop
+========================= */
+
+function gameLoop() {
+
+    update();
+    draw();
+
+    if (gameRunning) {
+        requestAnimationFrame(gameLoop);
+    }
+}
+
+</script>
+
+</body>
+</html>
